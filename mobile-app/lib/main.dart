@@ -14,10 +14,11 @@ import 'services/staff_service.dart';
 /// Splash/Auth check -> Login -> Dashboard -> My Godowns
 /// -> Create/Edit Godown -> Details -> Inventory CRUD.
 ///
-/// Backend base URL defaults to the Android-emulator alias
-/// `http://10.0.2.2:5000` for local development. Production builds MUST
-/// pass an explicit HTTPS host (release builds block cleartext HTTP):
-/// `flutter build appbundle --release --dart-define=API_BASE_URL=https://<production-host>`
+/// Backend base URL is resolved by ApiConfig (lib/core/api_config.dart):
+/// debug/profile default to `http://10.0.2.2:5000` for local development,
+/// release builds default to `https://godown-backend-k4jc.onrender.com`.
+/// Any build can still override with:
+/// `flutter run --dart-define=API_BASE_URL=https://godown-backend-k4jc.onrender.com`
 void main() {
   runApp(const GodownApp());
 }
