@@ -1,16 +1,16 @@
 /**
- * User model — foundation for Owner/Staff authentication.
+ * User model — multi-tenant Owner + Staff roles.
  *
- * - email is unique + lowercase
- * - password field stores the bcrypt passwordHash (never returned: select false)
- * - password is hashed automatically before save (bcryptjs)
- * - comparePassword() verifies login attempts
- * - owner links a STAFF user to its OWNER (null for OWNER accounts).
- *   Legacy STAFF records with owner=null get no data access (deny-by-default).
+ * - Public signup creates an OWNER with their own isolated workspace (businessName).
+ * - OWNER creates staff accounts scoped via owner=workspaceOwnerId.
+ * - Legacy STAFF role is kept for backward compatibility with existing accounts.
  */
 
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+
+const ALL_ROLES = ['OWNER', 'MANAGER', 'GODOWN_INCHARGE', 'SALES', 'DELIVERY', 'STAFF'];
+const STAFF_ROLES = ['MANAGER', 'GODOWN_INCHARGE', 'SALES', 'DELIVERY', 'STAFF'];
 
 const userSchema = new mongoose.Schema(
   {
@@ -19,6 +19,18 @@ const userSchema = new mongoose.Schema(
       required: [true, 'Name is required'],
       trim: true,
       maxlength: [100, 'Name must be at most 100 characters'],
+    },
+    businessName: {
+      type: String,
+      trim: true,
+      maxlength: [140, 'Business name must be at most 140 characters'],
+      default: '',
+    },
+    mobile: {
+      type: String,
+      trim: true,
+      maxlength: [20, 'Mobile must be at most 20 characters'],
+      default: '',
     },
     email: {
       type: String,
@@ -37,12 +49,17 @@ const userSchema = new mongoose.Schema(
     role: {
       type: String,
       enum: {
-        values: ['OWNER', 'STAFF'],
-        message: 'Role must be OWNER or STAFF',
+        values: ALL_ROLES,
+        message: 'Invalid role',
       },
-      default: 'STAFF',
+      default: 'OWNER',
       uppercase: true,
       trim: true,
+    },
+    assignedGodown: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Godown',
+      default: null,
     },
     isActive: {
       type: Boolean,
@@ -58,30 +75,40 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Hash password automatically before saving (only when modified).
 userSchema.pre('save', async function hashPassword() {
   if (!this.isModified('password')) return;
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
 });
 
-// Compare a plaintext login password with the stored hash.
 userSchema.methods.comparePassword = function comparePassword(candidatePassword) {
   return bcrypt.compare(candidatePassword, this.password);
 };
 
-// Safe representation — never includes the password hash.
-userSchema.methods.toSafeJSON = function toSafeJSON() {
+userSchema.methods.toSafeJSON = function toSafeJSON(extra = {}) {
+  const godownPopulated =
+    this.assignedGodown && typeof this.assignedGodown === 'object' && this.assignedGodown.name;
   return {
     id: this._id.toString(),
     name: this.name,
+    businessName: extra.businessName ?? this.businessName ?? '',
+    mobile: this.mobile || '',
     email: this.email,
     role: this.role,
     isActive: this.isActive,
     owner: this.owner ? this.owner.toString() : null,
+    assignedGodown: godownPopulated
+      ? { id: this.assignedGodown._id.toString(), name: this.assignedGodown.name }
+      : this.assignedGodown
+        ? this.assignedGodown.toString()
+        : null,
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,
   };
 };
 
-module.exports = mongoose.model('User', userSchema);
+const User = mongoose.model('User', userSchema);
+User.ALL_ROLES = ALL_ROLES;
+User.STAFF_ROLES = STAFF_ROLES;
+
+module.exports = User;

@@ -1,27 +1,37 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
-import '../providers/auth_provider.dart';
+import '../core/erp_theme.dart';
 
-/// Entry screen while [AuthProvider.bootstrap] checks the stored token.
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: ErpColors.bg,
       body: Center(
-        child: Consumer<AuthProvider>(
-          builder: (context, auth, _) => const Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.warehouse, size: 64),
-              SizedBox(height: 16),
-              Text('Godown Management', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              SizedBox(height: 16),
-              CircularProgressIndicator(),
-            ],
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                color: ErpColors.accent,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Icon(Icons.warehouse, color: Colors.white, size: 32),
+            ),
+            const SizedBox(height: 16),
+            const Text('Godown ERP',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 16),
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+          ],
         ),
       ),
     );

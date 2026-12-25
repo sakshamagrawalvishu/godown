@@ -2,13 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../providers/auth_provider.dart';
+import '../core/erp_theme.dart';
+import '../models/app_user.dart';
 import '../providers/staff_provider.dart';
+import '../widgets/erp_widgets.dart';
 import '../widgets/state_views.dart';
 
-/// Owner-only Staff Management list (GET /api/users?role=STAFF).
-/// STAFF users never see the entry point (dashboard hides it, router
-/// redirects them), and the backend rejects them with 403 regardless.
 class StaffListScreen extends StatefulWidget {
   const StaffListScreen({super.key});
 
@@ -21,95 +20,138 @@ class _StaffListScreenState extends State<StaffListScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (!context.read<AuthProvider>().isOwner) return;
       context.read<StaffProvider>().loadStaff();
     });
   }
 
+  Future<void> _toggleActive(AppUser user) async {
+    final p = context.read<StaffProvider>();
+    final ok = await p.updateStaff(user.id, isActive: !user.isActive);
+    if (!mounted) return;
+    showAppMessage(
+      context,
+      ok ? (user.isActive ? '${user.name} deactivated.' : '${user.name} activated.') : (p.errorMessage ?? 'Update failed.'),
+    );
+  }
+
+  Future<void> _deleteStaff(AppUser user) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove staff member?'),
+        content: Text('Delete "${user.name}" (${ErpColors.roleLabel(user.role)}) from your workspace?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: ErpColors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final p = context.read<StaffProvider>();
+    final ok = await p.removeStaff(user.id);
+    if (!mounted) return;
+    showAppMessage(context, ok ? 'Staff removed.' : (p.errorMessage ?? 'Delete failed.'));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final auth = context.watch<AuthProvider>();
-    if (!auth.isOwner) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Staff')),
-        body: const EmptyView(
-          message: 'Staff management is available to owners only.',
-        ),
-      );
-    }
-
     final provider = context.watch<StaffProvider>();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Staff Management')),
+      drawer: const ErpDrawer(currentRoute: '/staff'),
+      appBar: AppBar(title: const Text('User Management')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => context.push('/staff/new'),
         icon: const Icon(Icons.person_add_outlined),
-        label: const Text('Add Staff'),
+        label: const Text('Add Account'),
       ),
       body: RefreshIndicator(
         onRefresh: () => context.read<StaffProvider>().loadStaff(),
-        child: Builder(
-          builder: (context) {
-            if (provider.isLoading && provider.staff.isEmpty) {
-              return const LoadingView(message: 'Loading staff…');
-            }
-            if (provider.errorMessage != null && provider.staff.isEmpty) {
-              return ErrorView(
-                message: provider.errorMessage!,
-                onRetry: () => context.read<StaffProvider>().loadStaff(),
-              );
-            }
-            if (provider.staff.isEmpty) {
-              return EmptyView(
-                message: 'No staff yet. Add your first staff member.',
-                actionLabel: 'Add Staff',
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (provider.isLoading && provider.staff.isEmpty)
+              const LoadingView(message: 'Loading staff…')
+            else if (provider.staff.isEmpty)
+              EmptyView(
+                message: 'No staff accounts yet. Add Managers, Godown Incharges, Sales or Delivery staff.',
+                actionLabel: 'Add Account',
                 onAction: () => context.push('/staff/new'),
-              );
-            }
-            return ListView.builder(
-              padding: const EdgeInsets.all(12),
-              itemCount: provider.staff.length,
-              itemBuilder: (context, i) {
-                final s = provider.staff[i];
-                return Card(
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      child: Text(
-                        s.name.isNotEmpty ? s.name[0].toUpperCase() : '?',
+              )
+            else
+              for (final u in provider.staff)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: ErpColors.tint(ErpColors.roleColor(u.role), 0.2),
+                            child: Text(u.initials,
+                                style: TextStyle(
+                                    color: ErpColors.roleColor(u.role),
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13)),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(u.name,
+                                          style: const TextStyle(
+                                              fontSize: 15, fontWeight: FontWeight.w700)),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    StatusTag(
+                                      ErpColors.roleLabel(u.role),
+                                      color: ErpColors.roleColor(u.role),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(u.email,
+                                    style: const TextStyle(fontSize: 12, color: ErpColors.text2)),
+                                Text(
+                                  '${u.assignedGodownName ?? 'All Godowns'}'
+                                  '${u.mobile.isNotEmpty ? '  ·  ${u.mobile}' : ''}',
+                                  style: const TextStyle(fontSize: 11.5, color: ErpColors.text3),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Switch(
+                                value: u.isActive,
+                                activeThumbColor: ErpColors.green,
+                                onChanged: (_) => _toggleActive(u),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.delete_outline,
+                                    size: 19, color: ErpColors.red),
+                                onPressed: () => _deleteStaff(u),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                    title: Text(s.name),
-                    subtitle: Text(s.email),
-                    trailing: _ActiveChip(isActive: s.isActive),
                   ),
-                );
-              },
-            );
-          },
+                ),
+          ],
         ),
-      ),
-    );
-  }
-}
-
-class _ActiveChip extends StatelessWidget {
-  final bool isActive;
-  const _ActiveChip({required this.isActive});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: isActive ? scheme.primaryContainer : scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        isActive ? 'Active' : 'Inactive',
-        style: Theme.of(context).textTheme.labelMedium,
       ),
     );
   }

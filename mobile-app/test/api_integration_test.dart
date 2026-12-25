@@ -16,18 +16,18 @@ void main() {
     final auth = AuthService(api);
     final ts = DateTime.now().millisecondsSinceEpoch;
 
-    // Register two owners.
+    // Register two owners (each gets their own isolated business workspace).
     final regA = await auth.register(
+      businessName: 'Business A',
       name: 'App Owner A',
       email: 'appA.$ts@test.local',
       password: 'Password1',
-      role: 'OWNER',
     );
     final regB = await auth.register(
+      businessName: 'Business B',
       name: 'App Owner B',
       email: 'appB.$ts@test.local',
       password: 'Password1',
-      role: 'OWNER',
     );
     expect(regA.token, isNotEmpty);
     expect(regB.token, isNotEmpty);

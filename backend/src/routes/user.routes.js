@@ -1,14 +1,14 @@
 const express = require('express');
-const { authenticate, authorize } = require('../middleware/auth');
-const { createStaff, listStaff } = require('../controllers/user.controller');
+const { authenticate, authorize, ROLE_GROUPS } = require('../middleware/auth');
+const { createStaff, listStaff, updateStaff, deleteStaff } = require('../controllers/user.controller');
 
 const router = express.Router();
 
-// Staff management is OWNER-only: staff can never create owners
-// nor manage other users.
-router.use(authenticate, authorize('OWNER'));
+router.use(authenticate, authorize(...ROLE_GROUPS.MANAGE));
 
 router.post('/', createStaff);
 router.get('/', listStaff);
+router.put('/:id', updateStaff);
+router.delete('/:id', deleteStaff);
 
 module.exports = router;

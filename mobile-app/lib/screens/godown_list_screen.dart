@@ -4,10 +4,10 @@ import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
 import '../providers/godown_provider.dart';
+import '../widgets/erp_widgets.dart';
 import '../widgets/godown_card.dart';
 import '../widgets/state_views.dart';
 
-/// GET /api/godowns — shows only the caller's own godowns (backend-scoped).
 class GodownListScreen extends StatefulWidget {
   const GodownListScreen({super.key});
 
@@ -29,8 +29,7 @@ class _GodownListScreenState extends State<GodownListScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete godown?'),
-        content: Text(
-            'Delete "$name"? This fails on the server while inventory items still reference it.'),
+        content: Text('Delete "$name"? Move or remove inventory items inside it first.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
@@ -41,18 +40,18 @@ class _GodownListScreenState extends State<GodownListScreen> {
     final provider = context.read<GodownProvider>();
     final ok = await provider.remove(id);
     if (!context.mounted) return;
-    showAppMessage(
-        context, ok ? 'Godown deleted.' : (provider.errorMessage ?? 'Delete failed.'));
+    showAppMessage(context, ok ? 'Godown deleted.' : (provider.errorMessage ?? 'Delete failed.'));
   }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<GodownProvider>();
-    final isOwner = context.watch<AuthProvider>().isOwner;
+    final canManage = context.watch<AuthProvider>().canManage;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('My Godowns')),
-      floatingActionButton: isOwner
+      drawer: const ErpDrawer(currentRoute: '/godowns'),
+      appBar: AppBar(title: const Text('Godowns & Stock')),
+      floatingActionButton: canManage
           ? FloatingActionButton.extended(
               onPressed: () => context.push('/godowns/new'),
               icon: const Icon(Icons.add),
@@ -74,24 +73,23 @@ class _GodownListScreenState extends State<GodownListScreen> {
             }
             if (provider.godowns.isEmpty) {
               return EmptyView(
-                message: 'No godowns yet. Create your first godown.',
-                actionLabel: isOwner ? 'Create Godown' : null,
-                onAction: isOwner ? () => context.push('/godowns/new') : null,
+                message: 'No godowns yet. Create your first godown to start managing inventory.',
+                actionLabel: canManage ? 'Create Godown' : null,
+                onAction: canManage ? () => context.push('/godowns/new') : null,
               );
             }
             return ListView.builder(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(14),
               itemCount: provider.godowns.length,
               itemBuilder: (context, i) {
                 final g = provider.godowns[i];
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: GodownCard(
                     godown: g,
                     onTap: () => context.push('/godowns/${g.id}'),
-                    onEdit: isOwner ? () => context.push('/godowns/${g.id}/edit') : null,
-                    onDelete:
-                        isOwner ? () => _confirmDelete(context, g.id, g.name) : null,
+                    onEdit: canManage ? () => context.push('/godowns/${g.id}/edit') : null,
+                    onDelete: canManage ? () => _confirmDelete(context, g.id, g.name) : null,
                   ),
                 );
               },

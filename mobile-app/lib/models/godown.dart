@@ -1,11 +1,14 @@
-/// Backend Godown shape (backend/src/models/Godown.js).
-/// `owner` may be an id string or a populated {name,email} map.
 class Godown {
   final String id;
   final String name;
   final String location;
   final double capacity;
   final String? ownerId;
+  final int itemCount;
+  final double totalQuantity;
+  final double stockValue;
+  final int utilizationPercent;
+  final int lowStockCount;
 
   const Godown({
     required this.id,
@@ -13,6 +16,11 @@ class Godown {
     required this.location,
     required this.capacity,
     this.ownerId,
+    this.itemCount = 0,
+    this.totalQuantity = 0,
+    this.stockValue = 0,
+    this.utilizationPercent = 0,
+    this.lowStockCount = 0,
   });
 
   factory Godown.fromJson(Map<String, dynamic> json) {
@@ -29,6 +37,12 @@ class Godown {
       location: (json['location'] ?? '').toString(),
       capacity: (json['capacity'] is num) ? (json['capacity'] as num).toDouble() : 0,
       ownerId: ownerId,
+      itemCount: (json['itemCount'] is num) ? (json['itemCount'] as num).toInt() : 0,
+      totalQuantity: (json['totalQuantity'] is num) ? (json['totalQuantity'] as num).toDouble() : 0,
+      stockValue: (json['stockValue'] is num) ? (json['stockValue'] as num).toDouble() : 0,
+      utilizationPercent:
+          (json['utilizationPercent'] is num) ? (json['utilizationPercent'] as num).toInt() : 0,
+      lowStockCount: (json['lowStockCount'] is num) ? (json['lowStockCount'] as num).toInt() : 0,
     );
   }
 }

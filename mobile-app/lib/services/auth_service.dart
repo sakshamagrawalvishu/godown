@@ -2,25 +2,24 @@ import '../core/api_client.dart';
 import '../core/api_config.dart';
 import '../models/app_user.dart';
 
-/// Auth endpoints (backend/src/routes/auth.routes.js + auth.controller.js):
-/// - POST /api/auth/register {name,email,password,role} -> {token,user}
-/// - POST /api/auth/login {email,password} -> {token,user}
-/// - GET  /api/auth/me -> {user}
 class AuthService {
   final ApiClient _api;
   AuthService(this._api);
 
+  /// Open multi-tenant signup: creates a brand-new OWNER workspace.
   Future<({String token, AppUser user})> register({
+    required String businessName,
     required String name,
     required String email,
     required String password,
-    String role = 'OWNER',
+    String mobile = '',
   }) async {
     final json = await _api.post(ApiConfig.register, {
+      'businessName': businessName,
       'name': name,
       'email': email,
       'password': password,
-      'role': role,
+      'mobile': mobile,
     });
     return _parseAuth(json);
   }

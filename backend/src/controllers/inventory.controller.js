@@ -1,16 +1,9 @@
-/**
- * Inventory controllers — multi-owner isolation enforced in the backend.
- *
- * Writes (create/update/delete) are OWNER-only (enforced in routes).
- * Reads are OWNER/STAFF (enforced in routes) but always scoped through
- * the parent Godown's ownership. Cross-owner access by ID returns 404.
- */
-
 const mongoose = require('mongoose');
 const Godown = require('../models/Godown');
 const InventoryItem = require('../models/InventoryItem');
 const asyncHandler = require('../utils/asyncHandler');
 const { requireOwnerScope } = require('../utils/ownership');
+const { logActivity } = require('../utils/stock');
 
 function badId(res, id, label) {
   if (!mongoose.isValidObjectId(id)) {
@@ -20,8 +13,8 @@ function badId(res, id, label) {
   return false;
 }
 
-function validateQuantity(quantity) {
-  return typeof quantity === 'number' && Number.isFinite(quantity) && quantity >= 0;
+function validateNonNeg(val) {
+  return typeof val === 'number' && Number.isFinite(val) && val >= 0;
 }
 
 async function ownedGodownExists(godownId, ownerId) {
@@ -33,7 +26,6 @@ async function ownedGodownIds(ownerId) {
   return godowns.map((g) => g._id);
 }
 
-/** Returns true when the item's godown belongs to ownerId. */
 async function itemBelongsToOwner(item, ownerId) {
   if (!item || !item.godown) return false;
   const godownId = item.godown._id ? item.godown._id : item.godown;
@@ -41,7 +33,7 @@ async function itemBelongsToOwner(item, ownerId) {
 }
 
 const createItem = asyncHandler(async (req, res) => {
-  const { itemName, quantity, unit, godown } = req.body || {};
+  const { itemName, quantity, unit, godown, minStock, unitPrice, costPrice } = req.body || {};
 
   if (!itemName || quantity === undefined || quantity === null || !unit || !godown) {
     return res.status(400).json({
@@ -49,8 +41,17 @@ const createItem = asyncHandler(async (req, res) => {
       message: 'itemName, quantity, unit and godown are required.',
     });
   }
-  if (!validateQuantity(quantity)) {
+  if (!validateNonNeg(quantity)) {
     return res.status(400).json({ success: false, message: 'Quantity must be a non-negative number.' });
+  }
+  if (minStock !== undefined && !validateNonNeg(minStock)) {
+    return res.status(400).json({ success: false, message: 'Minimum stock must be a non-negative number.' });
+  }
+  if (unitPrice !== undefined && !validateNonNeg(unitPrice)) {
+    return res.status(400).json({ success: false, message: 'Unit price must be a non-negative number.' });
+  }
+  if (costPrice !== undefined && !validateNonNeg(costPrice)) {
+    return res.status(400).json({ success: false, message: 'Cost price must be a non-negative number.' });
   }
   if (badId(res, godown, 'godown id')) return undefined;
   const ownerId = await requireOwnerScope(req, res);
@@ -63,10 +64,22 @@ const createItem = asyncHandler(async (req, res) => {
     itemName: String(itemName).trim(),
     quantity,
     unit: String(unit).trim(),
+    minStock: minStock ?? 0,
+    unitPrice: unitPrice ?? 0,
+    costPrice: costPrice ?? 0,
+    lastMovedAt: new Date(),
     godown,
     createdBy: req.user.id,
   });
   await item.populate('godown', 'name location');
+
+  await logActivity({
+    ownerId,
+    type: 'adjust',
+    title: `Stock item added: ${item.itemName} (${item.quantity} ${item.unit})`,
+    subtitle: `${item.godown?.name || ''}`,
+    actorId: req.user.id,
+  });
 
   return res.status(201).json({ success: true, message: 'Inventory item created.', data: { item } });
 });
@@ -115,7 +128,7 @@ const updateItem = asyncHandler(async (req, res) => {
   if (!(await itemBelongsToOwner(existing, ownerId))) {
     return res.status(404).json({ success: false, message: 'Inventory item not found.' });
   }
-  const { itemName, quantity, unit, godown } = req.body || {};
+  const { itemName, quantity, unit, godown, minStock, unitPrice, costPrice } = req.body || {};
   const updates = {};
 
   if (itemName !== undefined) {
@@ -125,14 +138,33 @@ const updateItem = asyncHandler(async (req, res) => {
     updates.itemName = String(itemName).trim();
   }
   if (quantity !== undefined) {
-    if (!validateQuantity(quantity)) {
+    if (!validateNonNeg(quantity)) {
       return res.status(400).json({ success: false, message: 'Quantity must be a non-negative number.' });
     }
     updates.quantity = quantity;
+    updates.lastMovedAt = new Date();
   }
   if (unit !== undefined) {
     if (!String(unit).trim()) return res.status(400).json({ success: false, message: 'Unit cannot be empty.' });
     updates.unit = String(unit).trim();
+  }
+  if (minStock !== undefined) {
+    if (!validateNonNeg(minStock)) {
+      return res.status(400).json({ success: false, message: 'Minimum stock must be a non-negative number.' });
+    }
+    updates.minStock = minStock;
+  }
+  if (unitPrice !== undefined) {
+    if (!validateNonNeg(unitPrice)) {
+      return res.status(400).json({ success: false, message: 'Unit price must be a non-negative number.' });
+    }
+    updates.unitPrice = unitPrice;
+  }
+  if (costPrice !== undefined) {
+    if (!validateNonNeg(costPrice)) {
+      return res.status(400).json({ success: false, message: 'Cost price must be a non-negative number.' });
+    }
+    updates.costPrice = costPrice;
   }
   if (godown !== undefined) {
     if (badId(res, godown, 'godown id')) return undefined;
@@ -150,6 +182,50 @@ const updateItem = asyncHandler(async (req, res) => {
   return res.status(200).json({ success: true, message: 'Inventory item updated.', data: { item } });
 });
 
+const adjustItem = asyncHandler(async (req, res) => {
+  if (badId(res, req.params.id, 'item id')) return undefined;
+  const ownerId = await requireOwnerScope(req, res);
+  if (!ownerId) return undefined;
+
+  const { delta, reason } = req.body || {};
+  const numDelta = Number(delta);
+  if (!Number.isFinite(numDelta) || numDelta === 0) {
+    return res.status(400).json({ success: false, message: 'Delta must be a non-zero number.' });
+  }
+
+  const item = await InventoryItem.findById(req.params.id).populate('godown', 'name location owner');
+  if (!item || !item.godown || String(item.godown.owner) !== String(ownerId)) {
+    return res.status(404).json({ success: false, message: 'Inventory item not found.' });
+  }
+
+  const nextQty = Number((item.quantity + numDelta).toFixed(4));
+  if (nextQty < 0) {
+    return res.status(400).json({
+      success: false,
+      message: `Cannot subtract ${Math.abs(numDelta)}. Only ${item.quantity} ${item.unit} available.`,
+    });
+  }
+
+  item.quantity = nextQty;
+  item.lastMovedAt = new Date();
+  await item.save();
+
+  const sign = numDelta > 0 ? `+${numDelta}` : `${numDelta}`;
+  await logActivity({
+    ownerId,
+    type: 'adjust',
+    title: `${item.itemName}: ${sign} ${item.unit} (${item.godown.name})`,
+    subtitle: reason ? String(reason).trim() : `New balance: ${item.quantity} ${item.unit}`,
+    actorId: req.user.id,
+  });
+
+  return res.status(200).json({
+    success: true,
+    message: `Stock updated to ${item.quantity} ${item.unit}.`,
+    data: { item },
+  });
+});
+
 const deleteItem = asyncHandler(async (req, res) => {
   if (badId(res, req.params.id, 'item id')) return undefined;
   const ownerId = await requireOwnerScope(req, res);
@@ -163,4 +239,4 @@ const deleteItem = asyncHandler(async (req, res) => {
   return res.status(200).json({ success: true, message: 'Inventory item deleted.' });
 });
 
-module.exports = { createItem, listItems, getItem, updateItem, deleteItem };
+module.exports = { createItem, listItems, getItem, updateItem, adjustItem, deleteItem };

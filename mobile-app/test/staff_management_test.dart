@@ -85,7 +85,7 @@ void main() {
           StaffService(ApiClient(httpClient: fake, tokenProvider: () async => 't'));
 
       final created = await service.createStaff(
-          name: 'Worker', email: 'w@test.local', password: 'Password1');
+          name: 'Worker', email: 'w@test.local', password: 'Password1', role: 'STAFF');
 
       expect(fake.lastRequest!.method, 'POST');
       expect(fake.lastRequest!.url.path, '/api/users');
@@ -96,7 +96,7 @@ void main() {
       expect(created.email, 'w@test.local');
     });
 
-    test('getStaff uses GET /api/users?role=STAFF', () async {
+    test('getStaff uses GET /api/users', () async {
       final fake = FakeHttpClient((request) async => jsonResponse({
             'success': true,
             'data': {
@@ -118,7 +118,6 @@ void main() {
 
       expect(fake.lastRequest!.method, 'GET');
       expect(fake.lastRequest!.url.path, '/api/users');
-      expect(fake.lastRequest!.url.queryParameters['role'], 'STAFF');
       expect(list, hasLength(1));
       expect(list.first.name, 'A');
     });
@@ -232,12 +231,12 @@ void main() {
           auth);
 
       final ok = await provider.createStaff(
-          name: 'New', email: 'new@test.local', password: 'Password1');
+          name: 'New', email: 'new@test.local', password: 'Password1', role: 'STAFF');
       expect(ok, isTrue);
       expect(provider.staff.first.email, 'new@test.local');
 
       final dup = await provider.createStaff(
-          name: 'Dup', email: 'new@test.local', password: 'Password1');
+          name: 'Dup', email: 'new@test.local', password: 'Password1', role: 'STAFF');
       expect(dup, isFalse);
       expect(provider.errorMessage, contains('already registered'));
     });

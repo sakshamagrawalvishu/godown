@@ -4,21 +4,27 @@ const authRoutes = require('./auth.routes');
 const godownRoutes = require('./godown.routes');
 const inventoryRoutes = require('./inventory.routes');
 const userRoutes = require('./user.routes');
+const inwardRoutes = require('./inward.routes');
+const orderRoutes = require('./order.routes');
+const transferRoutes = require('./transfer.routes');
+const purchaseRoutes = require('./purchase.routes');
+const accountRoutes = require('./account.routes');
+const dashboardRoutes = require('./dashboard.routes');
 
 const router = express.Router();
 
-// Liveness probes (no auth required by design).
 router.use('/health', healthRoutes);
 router.use('/api/v1/health', healthRoutes);
 
-// Authentication (register/login public, /me protected inside authRoutes).
 router.use('/api/auth', authRoutes);
-
-// Staff management (OWNER only, enforced inside userRoutes).
 router.use('/api/users', userRoutes);
-
-// Godown + inventory (writes OWNER only, reads OWNER/STAFF — enforced in routes).
 router.use('/api/godowns', godownRoutes);
 router.use('/api/inventory', inventoryRoutes);
+router.use('/api/inward', inwardRoutes);
+router.use('/api/orders', orderRoutes);
+router.use('/api/transfers', transferRoutes);
+router.use('/api/purchases', purchaseRoutes);
+router.use('/api/accounts', accountRoutes);
+router.use('/api/dashboard', dashboardRoutes);
 
 module.exports = router;

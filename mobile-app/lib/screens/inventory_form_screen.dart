@@ -9,14 +9,9 @@ import '../providers/inventory_provider.dart';
 import '../utils/inventory_utils.dart';
 import '../widgets/state_views.dart';
 
-/// Add (POST /api/inventory) or edit (PUT /api/inventory/:id) an item.
-/// Backend payload: {itemName, quantity:number, unit, godown}.
-/// Edit mode (OWNER only) also allows moving the item to another godown
-/// via PUT /api/inventory/:id {godown}; the backend validates ownership.
 class InventoryFormScreen extends StatefulWidget {
   final String godownId;
-  final InventoryItem? existing; // null -> create
-
+  final InventoryItem? existing;
   const InventoryFormScreen({super.key, required this.godownId, this.existing});
 
   bool get isEdit => existing != null;
@@ -30,23 +25,26 @@ class _InventoryFormScreenState extends State<InventoryFormScreen> {
   late final TextEditingController _name;
   late final TextEditingController _quantity;
   late final TextEditingController _unit;
+  late final TextEditingController _minStock;
+  late final TextEditingController _unitPrice;
+  late final TextEditingController _costPrice;
   String? _selectedGodownId;
 
   @override
   void initState() {
     super.initState();
-    _name = TextEditingController(text: widget.existing?.itemName ?? '');
-    _quantity = TextEditingController(
-        text: widget.existing == null ? '' : formatQuantity(widget.existing!.quantity));
-    _unit = TextEditingController(text: widget.existing?.unit ?? '');
-    _selectedGodownId = widget.existing?.godownId ?? widget.godownId;
+    final e = widget.existing;
+    _name = TextEditingController(text: e?.itemName ?? '');
+    _quantity = TextEditingController(text: e == null ? '' : formatQuantity(e.quantity));
+    _unit = TextEditingController(text: e?.unit ?? 'bags');
+    _minStock = TextEditingController(text: e == null || e.minStock == 0 ? '' : formatQuantity(e.minStock));
+    _unitPrice = TextEditingController(text: e == null || e.unitPrice == 0 ? '' : formatQuantity(e.unitPrice));
+    _costPrice = TextEditingController(text: e == null || e.costPrice == 0 ? '' : formatQuantity(e.costPrice));
+    _selectedGodownId = e?.godownId ?? widget.godownId;
     if (widget.isEdit) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final godowns = context.read<GodownProvider>();
-        if (godowns.godowns.isEmpty && !godowns.isLoading) {
-          godowns.loadGodowns();
-        }
+        final g = context.read<GodownProvider>();
+        if (g.godowns.isEmpty && !g.isLoading) g.loadGodowns();
       });
     }
   }
@@ -56,39 +54,43 @@ class _InventoryFormScreenState extends State<InventoryFormScreen> {
     _name.dispose();
     _quantity.dispose();
     _unit.dispose();
+    _minStock.dispose();
+    _unitPrice.dispose();
+    _costPrice.dispose();
     super.dispose();
-  }
-
-  double get _currentQuantity =>
-      double.tryParse(_quantity.text.trim()) ?? 0;
-
-  void _stepQuantity(double step) {
-    setState(() {
-      _quantity.text = formatQuantity(stepQuantity(_currentQuantity, step));
-    });
   }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     final provider = context.read<InventoryProvider>();
-    final quantity = clampQuantity(double.parse(_quantity.text.trim()));
+    final qty = clampQuantity(double.parse(_quantity.text.trim()));
+    final minStock = double.tryParse(_minStock.text.trim()) ?? 0;
+    final unitPrice = double.tryParse(_unitPrice.text.trim()) ?? 0;
+    final costPrice = double.tryParse(_costPrice.text.trim()) ?? 0;
+
     final bool ok;
     if (widget.isEdit) {
-      // Only send godown when it actually changed; backend validates it.
       final original = widget.existing!.godownId;
-      final target = _selectedGodownId;
       ok = await provider.update(
         widget.existing!.id,
         itemName: _name.text.trim(),
-        quantity: quantity,
+        quantity: qty,
         unit: _unit.text.trim(),
-        godownId: (target != null && target != original) ? target : null,
+        minStock: minStock,
+        unitPrice: unitPrice,
+        costPrice: costPrice,
+        godownId: (_selectedGodownId != null && _selectedGodownId != original)
+            ? _selectedGodownId
+            : null,
       );
     } else {
       ok = await provider.create(
         itemName: _name.text.trim(),
-        quantity: quantity,
+        quantity: qty,
         unit: _unit.text.trim(),
+        minStock: minStock,
+        unitPrice: unitPrice,
+        costPrice: costPrice,
         godownId: widget.godownId,
       );
     }
@@ -104,131 +106,101 @@ class _InventoryFormScreenState extends State<InventoryFormScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<InventoryProvider>();
-    final isOwner = context.watch<AuthProvider>().isOwner;
+    final canManage = context.watch<AuthProvider>().canManage;
+    final godowns = context.watch<GodownProvider>().godowns;
+
     return Scaffold(
-      appBar: AppBar(title: Text(widget.isEdit ? 'Edit Item' : 'Add Item')),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+      appBar: AppBar(title: Text(widget.isEdit ? 'Edit Stock Item' : 'Add Stock Item')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'Item / Product Name'),
+                validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter an item name.' : null,
+              ),
+              const SizedBox(height: 12),
+              Row(
                 children: [
-                  TextFormField(
-                    controller: _name,
-                    decoration: const InputDecoration(labelText: 'Item name'),
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Enter an item name.' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: IconButton.filledTonal(
-                          tooltip: 'Decrease quantity',
-                          icon: const Icon(Icons.remove),
-                          onPressed: provider.isSaving ? null : () => _stepQuantity(-1),
-                        ),
-                      ),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _quantity,
-                          decoration: const InputDecoration(
-                              labelText: 'Quantity (number ≥ 0)'),
-                          keyboardType:
-                              const TextInputType.numberWithOptions(decimal: true),
-                          validator: (v) {
-                            final n = double.tryParse((v ?? '').trim());
-                            if (n == null || n < 0) {
-                              return 'Enter a non-negative number.';
-                            }
-                            return null;
-                          },
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: IconButton.filledTonal(
-                          tooltip: 'Increase quantity',
-                          icon: const Icon(Icons.add),
-                          onPressed: provider.isSaving ? null : () => _stepQuantity(1),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _unit,
-                    decoration:
-                        const InputDecoration(labelText: 'Unit (e.g. bags, kg, pieces)'),
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Enter a unit.' : null,
-                  ),
-                  if (widget.isEdit && isOwner) ...[
-                    const SizedBox(height: 12),
-                    _GodownSelector(
-                      selectedId: _selectedGodownId,
-                      onChanged: (id) => setState(() => _selectedGodownId = id),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _quantity,
+                      decoration: const InputDecoration(labelText: 'Quantity'),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      validator: (v) {
+                        final n = double.tryParse((v ?? '').trim());
+                        return (n == null || n < 0) ? 'Enter ≥ 0' : null;
+                      },
                     ),
-                  ],
-                  const SizedBox(height: 20),
-                  FilledButton(
-                    onPressed: provider.isSaving ? null : _submit,
-                    child: provider.isSaving
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2))
-                        : Text(widget.isEdit ? 'Save changes' : 'Add item'),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _unit,
+                      decoration: const InputDecoration(labelText: 'Unit (bags, tons, pcs)'),
+                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter unit' : null,
+                    ),
                   ),
                 ],
               ),
-            ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _minStock,
+                decoration: const InputDecoration(
+                  labelText: 'Min Stock Alert Level (optional)',
+                  hintText: 'Alert when qty drops to or below this',
+                ),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _unitPrice,
+                      decoration: const InputDecoration(labelText: 'Selling Price / unit (₹)'),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _costPrice,
+                      decoration: const InputDecoration(labelText: 'Cost Price / unit (₹)'),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    ),
+                  ),
+                ],
+              ),
+              if (widget.isEdit && canManage && godowns.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: godowns.any((g) => g.id == _selectedGodownId)
+                      ? _selectedGodownId
+                      : null,
+                  decoration: const InputDecoration(labelText: 'Godown'),
+                  items: godowns
+                      .map((g) => DropdownMenuItem(value: g.id, child: Text(g.name)))
+                      .toList(),
+                  onChanged: (v) => setState(() => _selectedGodownId = v),
+                ),
+              ],
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: provider.isSaving ? null : _submit,
+                child: provider.isSaving
+                    ? const SizedBox(
+                        height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Text(widget.isEdit ? 'Save Changes' : 'Add Stock Item'),
+              ),
+            ],
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Owner-only godown picker for moving an item. Options come from the
-/// existing [GodownProvider] list; the current godown starts selected.
-class _GodownSelector extends StatelessWidget {
-  final String? selectedId;
-  final ValueChanged<String?> onChanged;
-
-  const _GodownSelector({required this.selectedId, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    final godowns = context.watch<GodownProvider>();
-    final options = godowns.godowns;
-    final value = options.any((g) => g.id == selectedId) ? selectedId : null;
-
-    return DropdownButtonFormField<String>(
-      initialValue: value,
-      decoration: const InputDecoration(
-        labelText: 'Godown (move item)',
-        helperText: 'Changing this moves the item to another godown.',
-      ),
-      items: options
-          .map((g) => DropdownMenuItem(
-                value: g.id,
-                child: Text('${g.name} · ${g.location}'),
-              ))
-          .toList(),
-      onChanged: godowns.isLoading ? null : onChanged,
-      validator: (v) {
-        // While the godown list is still loading there is nothing to pick
-        // from; submitting then keeps the item in its current godown.
-        if (options.isEmpty) return null;
-        return v == null ? 'Select a godown.' : null;
-      },
     );
   }
 }

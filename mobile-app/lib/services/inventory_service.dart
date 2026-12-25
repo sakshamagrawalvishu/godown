@@ -2,11 +2,6 @@ import '../core/api_client.dart';
 import '../core/api_config.dart';
 import '../models/inventory_item.dart';
 
-/// Inventory endpoints (backend `inventory.routes.js`):
-/// `POST /api/inventory` with item fields,
-/// `GET /api/inventory` with godown filter, item routes by id.
-/// Access is validated through the parent godown's ownership (backend),
-/// so cross-owner ids yield 404.
 class InventoryService {
   final ApiClient _api;
   InventoryService(this._api);
@@ -26,12 +21,18 @@ class InventoryService {
     required double quantity,
     required String unit,
     required String godownId,
+    double minStock = 0,
+    double unitPrice = 0,
+    double costPrice = 0,
   }) async {
     final json = await _api.post(ApiConfig.inventory, {
       'itemName': itemName,
       'quantity': quantity,
       'unit': unit,
       'godown': godownId,
+      'minStock': minStock,
+      'unitPrice': unitPrice,
+      'costPrice': costPrice,
     });
     final data = json['data'] as Map<String, dynamic>? ?? {};
     return InventoryItem.fromJson(data['item'] as Map<String, dynamic>? ?? {});
@@ -43,13 +44,28 @@ class InventoryService {
     double? quantity,
     String? unit,
     String? godownId,
+    double? minStock,
+    double? unitPrice,
+    double? costPrice,
   }) async {
     final body = <String, dynamic>{};
     if (itemName != null) body['itemName'] = itemName;
     if (quantity != null) body['quantity'] = quantity;
     if (unit != null) body['unit'] = unit;
     if (godownId != null) body['godown'] = godownId;
+    if (minStock != null) body['minStock'] = minStock;
+    if (unitPrice != null) body['unitPrice'] = unitPrice;
+    if (costPrice != null) body['costPrice'] = costPrice;
     final json = await _api.put(ApiConfig.inventoryById(id), body);
+    final data = json['data'] as Map<String, dynamic>? ?? {};
+    return InventoryItem.fromJson(data['item'] as Map<String, dynamic>? ?? {});
+  }
+
+  Future<InventoryItem> adjust(String id, {required double delta, String reason = ''}) async {
+    final json = await _api.post(ApiConfig.inventoryAdjust(id), {
+      'delta': delta,
+      'reason': reason,
+    });
     final data = json['data'] as Map<String, dynamic>? ?? {};
     return InventoryItem.fromJson(data['item'] as Map<String, dynamic>? ?? {});
   }

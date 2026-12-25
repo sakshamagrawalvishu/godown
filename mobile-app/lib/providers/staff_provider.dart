@@ -5,10 +5,6 @@ import '../models/app_user.dart';
 import '../services/staff_service.dart';
 import 'auth_provider.dart';
 
-/// Owner staff list/create state. Follows [GodownProvider] conventions:
-/// [isLoading] for list/refresh, [isSaving] for create, [errorMessage] for
-/// the screens' ErrorView/snackbar, 401 triggers logout via [AuthProvider].
-/// Backend remains authoritative: STAFF tokens get 403 on these endpoints.
 class StaffProvider extends ChangeNotifier {
   final StaffService _service;
   final AuthProvider _auth;
@@ -39,6 +35,9 @@ class StaffProvider extends ChangeNotifier {
     required String name,
     required String email,
     required String password,
+    required String role,
+    String mobile = '',
+    String? assignedGodownId,
   }) async {
     isSaving = true;
     errorMessage = null;
@@ -48,8 +47,61 @@ class StaffProvider extends ChangeNotifier {
         name: name,
         email: email,
         password: password,
+        role: role,
+        mobile: mobile,
+        assignedGodownId: assignedGodownId,
       );
       staff = [created, ...staff];
+      return true;
+    } on ApiException catch (e) {
+      if (e.isUnauthorized) await _auth.handleUnauthorized();
+      errorMessage = e.displayMessage;
+      return false;
+    } finally {
+      isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> updateStaff(
+    String id, {
+    String? name,
+    String? mobile,
+    String? role,
+    String? assignedGodownId,
+    bool? isActive,
+  }) async {
+    isSaving = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      final updated = await _service.updateStaff(
+        id,
+        name: name,
+        mobile: mobile,
+        role: role,
+        assignedGodownId: assignedGodownId,
+        isActive: isActive,
+      );
+      staff = staff.map((u) => u.id == id ? updated : u).toList();
+      return true;
+    } on ApiException catch (e) {
+      if (e.isUnauthorized) await _auth.handleUnauthorized();
+      errorMessage = e.displayMessage;
+      return false;
+    } finally {
+      isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> removeStaff(String id) async {
+    isSaving = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      await _service.deleteStaff(id);
+      staff = staff.where((u) => u.id != id).toList();
       return true;
     } on ApiException catch (e) {
       if (e.isUnauthorized) await _auth.handleUnauthorized();

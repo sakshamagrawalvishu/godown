@@ -8,9 +8,6 @@ import '../services/auth_service.dart';
 
 enum AuthStatus { checking, authenticated, unauthenticated }
 
-/// Session state: token in [AuthStorage], user from GET /api/auth/me.
-/// Startup: [bootstrap] validates a stored token, clears invalid ones.
-/// 401 anywhere maps to [logout] (session expired).
 class AuthProvider extends ChangeNotifier {
   final AuthStorage _storage;
   late final ApiClient apiClient;
@@ -24,16 +21,16 @@ class AuthProvider extends ChangeNotifier {
 
   AuthProvider({AuthStorage? storage, ApiClient? apiClient, AuthService? authService})
       : _storage = storage ?? AuthStorage() {
-    // ApiClient must read the live token for `Authorization: Bearer`.
-    this.apiClient = apiClient ?? ApiClient(tokenProvider: () async => _token ?? await _storage.readToken());
-    // Rebuild the service against the authenticated client.
+    this.apiClient =
+        apiClient ?? ApiClient(tokenProvider: () async => _token ?? await _storage.readToken());
     _service = authService ?? AuthService(this.apiClient);
   }
 
-  AuthService get _serviceOverride => _service;
-
   bool get isAuthenticated => status == AuthStatus.authenticated;
   bool get isOwner => user?.isOwner ?? false;
+  bool get canManage => user?.canManage ?? false;
+  bool get canEditStock => user?.canEditStock ?? false;
+  bool get canCreateOrders => user?.canCreateOrders ?? false;
 
   Future<void> bootstrap() async {
     status = AuthStatus.checking;
@@ -44,11 +41,10 @@ class AuthProvider extends ChangeNotifier {
         status = AuthStatus.unauthenticated;
       } else {
         _token = stored;
-        user = await _serviceOverride.me();
+        user = await _service.me();
         status = AuthStatus.authenticated;
       }
     } on ApiException catch (e) {
-      // Invalid/expired token -> clear and force login (401/any error).
       if (e.isUnauthorized) {
         await _storage.clearToken();
         _token = null;
@@ -67,7 +63,7 @@ class AuthProvider extends ChangeNotifier {
     errorMessage = null;
     notifyListeners();
     try {
-      final result = await _serviceOverride.login(email: email.trim(), password: password);
+      final result = await _service.login(email: email.trim(), password: password);
       _token = result.token;
       user = result.user;
       await _storage.writeToken(result.token);
@@ -82,20 +78,24 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Retained for API completeness (the backend endpoint now creates
-  /// STAFF only and rejects OWNER with 403). The app has no public
-  /// registration UI: owners are seeded server-side and staff are
-  /// created by owners via StaffProvider.
-  Future<bool> register({required String name, required String email, required String password}) async {
+  /// Open signup: creates a new isolated business workspace owned by this user.
+  Future<bool> register({
+    required String businessName,
+    required String name,
+    required String email,
+    required String password,
+    String mobile = '',
+  }) async {
     busy = true;
     errorMessage = null;
     notifyListeners();
     try {
-      final result = await _serviceOverride.register(
+      final result = await _service.register(
+        businessName: businessName.trim(),
         name: name.trim(),
         email: email.trim(),
         password: password,
-        role: 'OWNER',
+        mobile: mobile.trim(),
       );
       _token = result.token;
       user = result.user;
@@ -120,6 +120,5 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Called by data providers on 401 to end the session.
   Future<void> handleUnauthorized() => logout();
 }

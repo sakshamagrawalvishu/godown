@@ -1,14 +1,17 @@
 /**
  * Authentication + role-based authorization middleware.
- *
- * Usage:
- *   const { authenticate, authorize } = require('./auth');
- *   router.get('/me', authenticate, handler);
- *   router.get('/owner-only', authenticate, authorize('OWNER'), handler);
- *   router.get('/shared', authenticate, authorize('OWNER', 'STAFF'), handler);
+ * Also refreshes active role group helpers for ERP routes.
  */
 
 const { verifyToken } = require('../utils/jwt');
+
+const ROLE_GROUPS = {
+  ALL: ['OWNER', 'MANAGER', 'GODOWN_INCHARGE', 'SALES', 'DELIVERY', 'STAFF'],
+  MANAGE: ['OWNER', 'MANAGER'],
+  STOCK: ['OWNER', 'MANAGER', 'GODOWN_INCHARGE', 'STAFF'],
+  SALES: ['OWNER', 'MANAGER', 'SALES', 'STAFF'],
+  DELIVERY: ['OWNER', 'MANAGER', 'DELIVERY', 'SALES', 'STAFF'],
+};
 
 function authenticate(req, res, next) {
   const header = req.headers.authorization || '';
@@ -46,4 +49,4 @@ function authorize(...allowedRoles) {
   };
 }
 
-module.exports = { authenticate, authorize };
+module.exports = { authenticate, authorize, ROLE_GROUPS };

@@ -1,9 +1,11 @@
 /**
  * Inventory item model.
  *
- * - godown must reference an existing Godown (checked in the controller).
- * - quantity must be a non-negative number (validated here and in the controller).
- * - createdBy tracks which user added the item (set from req.user.id).
+ * - godown references an existing Godown.
+ * - quantity must be a non-negative number.
+ * - minStock triggers low-stock alerts when minStock > 0 and quantity <= minStock.
+ * - unitPrice / costPrice power stock value & profit tracking.
+ * - lastMovedAt tracks dead inventory (>30 days without stock movement).
  */
 
 const mongoose = require('mongoose');
@@ -26,6 +28,25 @@ const inventoryItemSchema = new mongoose.Schema(
       required: [true, 'Unit is required (e.g. bags, tons, pieces, kg)'],
       trim: true,
       maxlength: [30, 'Unit must be at most 30 characters'],
+    },
+    minStock: {
+      type: Number,
+      default: 0,
+      min: [0, 'Minimum stock cannot be negative'],
+    },
+    unitPrice: {
+      type: Number,
+      default: 0,
+      min: [0, 'Unit price cannot be negative'],
+    },
+    costPrice: {
+      type: Number,
+      default: 0,
+      min: [0, 'Cost price cannot be negative'],
+    },
+    lastMovedAt: {
+      type: Date,
+      default: Date.now,
     },
     godown: {
       type: mongoose.Schema.Types.ObjectId,
