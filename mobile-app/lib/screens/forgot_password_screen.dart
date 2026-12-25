@@ -144,6 +144,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                   : const Icon(Icons.send, size: 18),
                               label: const Text('Send 6-Digit Code'),
                             ),
+                            const SizedBox(height: 8),
+                            TextButton(
+                              onPressed: auth.busy
+                                  ? null
+                                  : () {
+                                      if (!_emailForm.currentState!.validate()) return;
+                                      setState(() => _otpSent = true);
+                                    },
+                              child: const Text('Already have a code? Enter OTP'),
+                            ),
                           ],
                         ),
                       )

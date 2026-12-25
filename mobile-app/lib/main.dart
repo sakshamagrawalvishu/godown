@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'core/erp_theme.dart';
@@ -26,12 +27,22 @@ class GodownApp extends StatefulWidget {
 
 class _GodownAppState extends State<GodownApp> {
   late final AuthProvider _auth;
+  late final GoRouter _router;
 
   @override
   void initState() {
     super.initState();
     _auth = AuthProvider();
+    // Create GoRouter ONCE so auth.notifyListeners() (e.g. busy=true during
+    // login or OTP send) refreshes redirects without destroying screen state.
+    _router = buildRouter(_auth);
     WidgetsBinding.instance.addPostFrameCallback((_) => _auth.bootstrap());
+  }
+
+  @override
+  void dispose() {
+    _router.dispose();
+    super.dispose();
   }
 
   @override
@@ -69,16 +80,11 @@ class _GodownAppState extends State<GodownApp> {
           update: (_, auth, prev) => prev ?? ErpProvider(ErpService(auth.apiClient), auth),
         ),
       ],
-      child: Builder(
-        builder: (context) {
-          final auth = context.watch<AuthProvider>();
-          return MaterialApp.router(
-            title: 'Godown ERP',
-            debugShowCheckedModeBanner: false,
-            theme: buildErpTheme(),
-            routerConfig: buildRouter(auth),
-          );
-        },
+      child: MaterialApp.router(
+        title: 'Godown ERP',
+        debugShowCheckedModeBanner: false,
+        theme: buildErpTheme(),
+        routerConfig: _router,
       ),
     );
   }
