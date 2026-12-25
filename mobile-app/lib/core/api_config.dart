@@ -16,6 +16,8 @@ class ApiConfig {
 
   static const String register = '/api/auth/register';
   static const String login = '/api/auth/login';
+  static const String forgotPassword = '/api/auth/forgot-password';
+  static const String resetPassword = '/api/auth/reset-password';
   static const String me = '/api/auth/me';
 
   static const String dashboard = '/api/dashboard';

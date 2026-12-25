@@ -35,6 +35,24 @@ class AuthService {
     return _parseAuth(json);
   }
 
+  Future<String> forgotPassword({required String email}) async {
+    final json = await _api.post(ApiConfig.forgotPassword, {'email': email});
+    return (json['message'] ?? 'Reset code sent if the account exists.').toString();
+  }
+
+  Future<String> resetPassword({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    final json = await _api.post(ApiConfig.resetPassword, {
+      'email': email,
+      'otp': otp,
+      'newPassword': newPassword,
+    });
+    return (json['message'] ?? 'Password reset successfully.').toString();
+  }
+
   Future<AppUser> me() async {
     final json = await _api.get(ApiConfig.me);
     final data = json['data'] as Map<String, dynamic>? ?? {};

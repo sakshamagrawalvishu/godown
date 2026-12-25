@@ -111,6 +111,44 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  Future<String?> requestPasswordReset({required String email}) async {
+    busy = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      return await _service.forgotPassword(email: email.trim());
+    } on ApiException catch (e) {
+      errorMessage = e.displayMessage;
+      return null;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> resetPassword({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    busy = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      return await _service.resetPassword(
+        email: email.trim(),
+        otp: otp.trim(),
+        newPassword: newPassword,
+      );
+    } on ApiException catch (e) {
+      errorMessage = e.displayMessage;
+      return null;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> logout() async {
     await _storage.clearToken();
     _token = null;

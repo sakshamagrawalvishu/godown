@@ -5,6 +5,7 @@ import '../providers/auth_provider.dart';
 import '../screens/accounts_screen.dart';
 import '../screens/dashboard_screen.dart';
 import '../screens/delivery_screen.dart';
+import '../screens/forgot_password_screen.dart';
 import '../screens/godown_detail_screen.dart';
 import '../screens/godown_form_screen.dart';
 import '../screens/godown_list_screen.dart';
@@ -30,7 +31,9 @@ GoRouter buildRouter(AuthProvider auth) {
       final loc = state.matchedLocation;
 
       if (checking) return loc == '/splash' ? null : '/splash';
-      if (!loggedIn) return loc == '/login' ? null : '/login';
+      if (!loggedIn) {
+        return (loc == '/login' || loc == '/forgot-password') ? null : '/login';
+      }
 
       if ((loc == '/staff' || loc.startsWith('/staff/') || loc == '/accounts') && !auth.canManage) {
         return '/dashboard';
@@ -46,6 +49,7 @@ GoRouter buildRouter(AuthProvider auth) {
     routes: [
       GoRoute(path: '/splash', builder: (c, s) => const SplashScreen()),
       GoRoute(path: '/login', builder: (c, s) => const LoginScreen()),
+      GoRoute(path: '/forgot-password', builder: (c, s) => const ForgotPasswordScreen()),
       GoRoute(path: '/dashboard', builder: (c, s) => const DashboardScreen()),
       GoRoute(path: '/stock', builder: (c, s) => const StockOverviewScreen()),
       GoRoute(path: '/inward', builder: (c, s) => const InwardScreen()),

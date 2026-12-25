@@ -200,6 +200,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               : Icon(_isRegister ? Icons.rocket_launch : Icons.login, size: 18),
                           label: Text(_isRegister ? 'Create My Inventory' : 'Login'),
                         ),
+                        if (!_isRegister)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: auth.busy ? null : () => context.push('/forgot-password'),
+                              child: const Text('Forgot Password?'),
+                            ),
+                          ),
                         const SizedBox(height: 14),
                         const Wrap(
                           alignment: WrapAlignment.center,

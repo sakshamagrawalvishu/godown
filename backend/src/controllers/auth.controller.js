@@ -6,11 +6,21 @@
  * - Staff accounts are created by an OWNER/MANAGER via POST /api/users.
  */
 
+const crypto = require('crypto');
 const User = require('../models/User');
+const PasswordResetToken = require('../models/PasswordResetToken');
 const asyncHandler = require('../utils/asyncHandler');
 const { signToken } = require('../utils/jwt');
+const { isMailerConfigured, sendPasswordResetOtpEmail } = require('../utils/mailer');
 
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
+const OTP_RE = /^\d{6}$/;
+const RESET_TTL_MS = 10 * 60 * 1000;
+const MAX_RESET_ATTEMPTS = 5;
+
+function hashOtp(otp) {
+  return crypto.createHash('sha256').update(String(otp)).digest('hex');
+}
 
 async function hydrateUserResponse(user) {
   if (!user) return null;
@@ -109,4 +119,100 @@ const me = asyncHandler(async (req, res) => {
   return res.status(200).json({ success: true, data: { user: await hydrateUserResponse(user) } });
 });
 
-module.exports = { register, login, me };
+const forgotPassword = asyncHandler(async (req, res) => {
+  const { email } = req.body || {};
+  if (!email || !EMAIL_RE.test(String(email))) {
+    return res.status(400).json({ success: false, message: 'Please provide a valid email address.' });
+  }
+
+  if (!isMailerConfigured()) {
+    return res.status(503).json({
+      success: false,
+      message:
+        'Password reset email is not configured yet. Add RESEND_API_KEY in Render environment variables.',
+    });
+  }
+
+  const normalizedEmail = String(email).toLowerCase().trim();
+  const user = await User.findOne({ email: normalizedEmail, isActive: true });
+
+  // Generic success response prevents email enumeration.
+  const genericOk = () =>
+    res.status(200).json({
+      success: true,
+      message: 'If an account exists for that email, a 6-digit reset code has been sent.',
+    });
+
+  if (!user) return genericOk();
+
+  const otp = String(crypto.randomInt(100000, 1000000));
+  await PasswordResetToken.deleteMany({ user: user._id, used: false });
+  await PasswordResetToken.create({
+    user: user._id,
+    otpHash: hashOtp(otp),
+    expiresAt: new Date(Date.now() + RESET_TTL_MS),
+  });
+
+  await sendPasswordResetOtpEmail({ to: user.email, name: user.name, otp });
+  return genericOk();
+});
+
+const resetPassword = asyncHandler(async (req, res) => {
+  const { email, otp, newPassword } = req.body || {};
+  if (!email || !EMAIL_RE.test(String(email))) {
+    return res.status(400).json({ success: false, message: 'Please provide a valid email address.' });
+  }
+  if (!otp || !OTP_RE.test(String(otp).trim())) {
+    return res.status(400).json({ success: false, message: 'Enter the 6-digit reset code.' });
+  }
+  if (!newPassword || String(newPassword).length < 6) {
+    return res.status(400).json({ success: false, message: 'New password must be at least 6 characters.' });
+  }
+
+  const normalizedEmail = String(email).toLowerCase().trim();
+  const user = await User.findOne({ email: normalizedEmail, isActive: true });
+  if (!user) {
+    return res.status(400).json({ success: false, message: 'Invalid or expired reset code.' });
+  }
+
+  const record = await PasswordResetToken.findOne({
+    user: user._id,
+    used: false,
+    expiresAt: { $gt: new Date() },
+  }).sort({ createdAt: -1 });
+
+  if (!record) {
+    return res.status(400).json({ success: false, message: 'Invalid or expired reset code.' });
+  }
+  if (record.attempts >= MAX_RESET_ATTEMPTS) {
+    record.used = true;
+    await record.save();
+    return res.status(429).json({
+      success: false,
+      message: 'Too many invalid attempts. Request a new reset code.',
+    });
+  }
+
+  const expected = Buffer.from(record.otpHash, 'hex');
+  const actual = Buffer.from(hashOtp(String(otp).trim()), 'hex');
+  const matched = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+
+  if (!matched) {
+    record.attempts += 1;
+    await record.save();
+    return res.status(400).json({ success: false, message: 'Invalid reset code. Please check and try again.' });
+  }
+
+  user.password = String(newPassword);
+  await user.save();
+
+  record.used = true;
+  await record.save();
+
+  return res.status(200).json({
+    success: true,
+    message: 'Password reset successfully. You can now log in.',
+  });
+});
+
+module.exports = { register, login, me, forgotPassword, resetPassword };
